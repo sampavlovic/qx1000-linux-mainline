@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Hyprland
+Comment=An intelligent dynamic tiling Wayland compositor
+Exec=/usr/bin/start-hyprland --path /usr/local/bin/hyprland-no-safe-mode
+Type=Application
+DesktopNames=Hyprland
+Keywords=tiling;wayland;compositor;

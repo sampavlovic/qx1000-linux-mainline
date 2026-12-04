@@ -1,0 +1,19 @@
+#!/bin/sh
+# start-hyprland relaunches a crashed Hyprland with --safe-mode (no user config).
+# Drop that flag so a crash just reloads the normal session, unless Hyprland has
+# crashed three times within a minute: then keep safe mode so a broken config
+# cannot loop forever.
+log=${XDG_RUNTIME_DIR:-/tmp}/hyprland-restarts
+now=$(date +%s)
+safe=0
+for a do
+	shift
+	if [ "$a" = --safe-mode ]; then safe=1; continue; fi
+	set -- "$@" "$a"
+done
+if [ $safe = 1 ]; then
+	echo "$now" >> "$log"
+	recent=$(awk -v t=$((now - 60)) '$1 >= t' "$log" | wc -l)
+	[ "$recent" -ge 3 ] && set -- --safe-mode "$@"
+fi
+exec /usr/bin/Hyprland "$@"
