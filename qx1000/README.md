@@ -17,11 +17,12 @@ Every push to `main` builds the kernel and publishes a release with:
 Panel, GPU, touch, keyboard, buttons, vibration, LEDs, WiFi, Bluetooth (including LE mice and
 keyboards), USB at USB2 speed (device mode, and host mode through USB-C docks, also while
 DisplayPort is in use), DisplayPort over USB-C (one plug orientation), battery and charger,
-accelerometer, gyro, magnetometer, proximity and light, speakers, microphones, SD card,
-CPU frequency scaling.
+accelerometer, gyro, magnetometer, proximity and light, speakers, microphones, audio over
+DisplayPort (pick the "DisplayPort audio" profile), hardware video decoding (Venus: H.264, HEVC,
+VP8, VP9 through V4L2, e.g. `mpv --hwdec=v4l2m2m-copy`), SD card, CPU frequency scaling.
 
-Not yet: audio over DisplayPort, the hardware video decoder, cameras, the headset jack and
-earpiece.
+Not yet: cameras, the headset jack and earpiece, deep idle/suspend power (the SoC never reaches
+its low-power states, so sleep drains the battery), USB3 speed.
 
 ## Known issues
 
@@ -29,6 +30,9 @@ Chromium's GPU rasterization hangs the Adreno 540 (a Mesa bug), which also takes
 down. Add this line to `~/.config/chromium-flags.conf`:
 
     --disable-gpu-rasterization
+
+Mesa from main (27.0) carries a large batch of a5xx fixes that are not in 26.x; it is worth
+building it (freedreno only) if GPU apps misbehave.
 
 ## Install
 
