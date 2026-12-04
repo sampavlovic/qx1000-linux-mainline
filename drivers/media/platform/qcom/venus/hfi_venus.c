@@ -534,7 +534,17 @@ static int venus_run(struct venus_hfi_device *hdev)
 {
 	struct device *dev = hdev->core->dev;
 	void __iomem *cpu_cs_base = hdev->core->cpu_cs_base;
+	void __iomem *wrapper_base = hdev->core->wrapper_base;
 	int ret;
+
+	if (IS_V3(hdev->core)) {
+		/* downstream venus_hfi.c __prepare_enable_clks() */
+		dev_dbg(dev, "clock config %#x cpu clock config %#x\n",
+			readl(wrapper_base + WRAPPER_CLOCK_CONFIG),
+			readl(wrapper_base + WRAPPER_CPU_CLOCK_CONFIG));
+		writel(0, wrapper_base + WRAPPER_CLOCK_CONFIG);
+		writel(0, wrapper_base + WRAPPER_CPU_CLOCK_CONFIG);
+	}
 
 	/*
 	 * Re-program all of the registers that get reset as a result of

@@ -3776,12 +3776,18 @@
 			compatible = "qcom,msm8998-venus";
 			reg = <0x0cc00000 0xff000>;
 			interrupts = <GIC_SPI 287 IRQ_TYPE_LEVEL_HIGH>;
-			power-domains = <&mmcc VIDEO_TOP_GDSC>;
+			power-domains = <&mmcc VIDEO_TOP_GDSC>,
+					<&mmcc VIDEO_SUBCORE0_GDSC>,
+					<&mmcc VIDEO_SUBCORE1_GDSC>;
+			power-domain-names = "venus", "vcodec0", "vcodec1";
 			clocks = <&mmcc VIDEO_CORE_CLK>,
 				 <&mmcc VIDEO_AHB_CLK>,
 				 <&mmcc VIDEO_AXI_CLK>,
-				 <&mmcc VIDEO_MAXI_CLK>;
-			clock-names = "core", "iface", "bus", "mbus";
+				 <&mmcc VIDEO_MAXI_CLK>,
+				 <&mmcc VIDEO_SUBCORE0_CLK>,
+				 <&mmcc VIDEO_SUBCORE1_CLK>;
+			clock-names = "core", "iface", "bus", "mbus",
+				      "vcodec0_core", "vcodec1_core";
 			iommus = <&mmss_smmu 0x400>,
 				 <&mmss_smmu 0x401>,
 				 <&mmss_smmu 0x40a>,

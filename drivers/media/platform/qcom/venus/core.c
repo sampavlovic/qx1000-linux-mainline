@@ -791,14 +791,27 @@ static const struct venus_resources msm8998_res = {
 	.reg_tbl_size = ARRAY_SIZE(msm8998_reg_preset),
 	.clks = { "core", "iface", "bus", "mbus" },
 	.clks_num = 4,
+	/*
+	 * Downstream (msm8998-vidc.dtsi, venus_hfi.c __venus_power_on) turns
+	 * on the core0/core1 GDSCs and clocks with the top before it touches
+	 * the VBIF registers, so do the same.
+	 */
+	.vcodec_clks = { "vcodec0_core", "vcodec1_core" },
 	.vcodec0_clks = { "core" },
 	.vcodec1_clks = { "core" },
-	.vcodec_clks_num = 1,
+	.vcodec_clks_num = 2,
+	.vcodec_pmdomains = (const char *[]) { "venus", "vcodec0", "vcodec1" },
+	.vcodec_pmdomains_num = 3,
 	.max_load = 2563200,
 	.hfi_version = HFI_VERSION_3XX,
 	.vmem_id = VIDC_RESOURCE_NONE,
 	.vmem_size = 0,
 	.vmem_addr = 0,
+	/* venus_ns and venus_sec_non_pixel pools of msm8998-vidc.dtsi */
+	.cp_start = 0,
+	.cp_size = 0x70800000,
+	.cp_nonpixel_start = 0x1000000,
+	.cp_nonpixel_size = 0x24800000,
 	.dma_mask = 0xddc00000 - 1,
 	.fwname = "qcom/venus-4.4/venus.mbn",
 };

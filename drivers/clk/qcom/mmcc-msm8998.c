@@ -2550,7 +2550,12 @@ static struct gdsc video_subcore0_gdsc = {
 	},
 	.parent = &video_top_gdsc.pd,
 	.pwrsts = PWRSTS_OFF_ON,
-	.flags = HW_CTRL,
+	/*
+	 * ponytail: software control only, so the subcores stay up while venus
+	 * is on (downstream with msm_vidc_fw_low_power_mode off). With HW_CTRL
+	 * the GDSC drops at enable and the subcore clocks never turn on.
+	 * Use HW_CTRL_TRIGGER for inter-frame power collapse once decode works.
+	 */
 };
 
 static struct gdsc video_subcore1_gdsc = {
@@ -2562,7 +2567,12 @@ static struct gdsc video_subcore1_gdsc = {
 	},
 	.parent = &video_top_gdsc.pd,
 	.pwrsts = PWRSTS_OFF_ON,
-	.flags = HW_CTRL,
+	/*
+	 * ponytail: software control only, so the subcores stay up while venus
+	 * is on (downstream with msm_vidc_fw_low_power_mode off). With HW_CTRL
+	 * the GDSC drops at enable and the subcore clocks never turn on.
+	 * Use HW_CTRL_TRIGGER for inter-frame power collapse once decode works.
+	 */
 };
 
 static struct gdsc mdss_gdsc = {
