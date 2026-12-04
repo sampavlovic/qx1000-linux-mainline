@@ -130,6 +130,14 @@ EXPORT_SYMBOL(drm_connector_hdmi_audio_plugged_notify);
 
 static const struct hdmi_codec_ops drm_connector_hdmi_audio_ops = {
 	.audio_startup = drm_connector_hdmi_audio_startup,
+	/*
+	 * Also at hw_params: a DSP backend such as q6afe starts its port in its
+	 * own .prepare, which runs before the codec's (CPU DAIs come first) and
+	 * blocks until the DP/HDMI audio engine streams. Every hw_params runs
+	 * before any prepare, so programming the engine here lets that port
+	 * start; repeating it at prepare just rewrites the same registers.
+	 */
+	.hw_params = drm_connector_hdmi_audio_prepare,
 	.prepare = drm_connector_hdmi_audio_prepare,
 	.audio_shutdown = drm_connector_hdmi_audio_shutdown,
 	.mute_stream = drm_connector_hdmi_audio_mute_stream,
