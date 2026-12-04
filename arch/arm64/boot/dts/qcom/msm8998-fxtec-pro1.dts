@@ -867,12 +867,12 @@
 		reg = <0x58>;
 		interrupt-parent = <&tlmm>;
 		/*
-		 * Edge, not the stock level-low: with the mainline aw9523 driver a
-		 * level trigger storms (INTN does not clear). The pin needs its
-		 * pull-up though (see gpio_expander_int_n); with the inherited
-		 * pull-down the edges were marginal and the keyboard died.
+		 * Level-low, as stock. Edge lost key events: the threaded handler
+		 * runs with the TLMM line masked, a key change in that window
+		 * re-asserts INTN without a latched edge, and INTN then stays low
+		 * for good. Keep the pull-up (gpio_expander_int_n).
 		 */
-		interrupts = <50 IRQ_TYPE_EDGE_FALLING>;
+		interrupts = <50 IRQ_TYPE_LEVEL_LOW>;
 		reset-gpios = <&tlmm 51 GPIO_ACTIVE_HIGH>;
 
 		gpio-controller;
