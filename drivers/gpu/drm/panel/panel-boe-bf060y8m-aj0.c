@@ -36,6 +36,13 @@ struct boe_bf060y8m_aj0 {
 	struct regulator_bulk_data vregs[BF060Y8M_VREG_MAX];
 	struct gpio_desc *reset_gpio;
 	enum drm_panel_orientation orientation;
+	/*
+	 * Serialises backlight DCS writes against the power sequence: a write
+	 * while the panel is off or mid on/off (disable flips the shared LPM
+	 * mode flag) corrupted the link, leaving horizontal lines on screen.
+	 */
+	struct mutex lock;
+	bool on;
 };
 
 static inline
@@ -112,12 +119,15 @@ static int boe_bf060y8m_aj0_disable(struct drm_panel *panel)
 	struct mipi_dsi_device *dsi = boe->dsi;
 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = dsi };
 
+	mutex_lock(&boe->lock);
+	boe->on = false;
 	dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
 	mipi_dsi_dcs_set_display_off_multi(&dsi_ctx);
 	mipi_dsi_msleep(&dsi_ctx, 20);
 	mipi_dsi_dcs_enter_sleep_mode_multi(&dsi_ctx);
 	mipi_dsi_usleep_range(&dsi_ctx, 1000, 2000);
 	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
+	mutex_unlock(&boe->lock);
 
 	return dsi_ctx.accum_err;
 }
@@ -154,7 +164,10 @@ static int boe_bf060y8m_aj0_prepare(struct drm_panel *panel)
 
 	boe_bf060y8m_aj0_reset(boe);
 
+	mutex_lock(&boe->lock);
 	ret = boe_bf060y8m_aj0_on(boe);
+	boe->on = ret >= 0;
+	mutex_unlock(&boe->lock);
 	if (ret < 0) {
 		gpiod_set_value_cansleep(boe->reset_gpio, 1);
 		goto err_on;
@@ -242,30 +255,30 @@ static const struct drm_panel_funcs boe_bf060y8m_aj0_panel_funcs = {
 static int boe_bf060y8m_aj0_bl_update_status(struct backlight_device *bl)
 {
 	struct mipi_dsi_device *dsi = bl_get_data(bl);
+	struct boe_bf060y8m_aj0 *boe = mipi_dsi_get_drvdata(dsi);
 	u16 brightness = backlight_get_brightness(bl);
 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = dsi };
 
-	mipi_dsi_dcs_set_display_brightness_multi(&dsi_ctx, brightness);
+	/*
+	 * Low power long write {0x51, level, 0}, as the stock driver sends it
+	 * (bl-dcs-command-state = dsi_lp_mode, dsi_longwrite_mode). Skipped
+	 * while off: boe_bf060y8m_aj0_on() sends the level when it comes back.
+	 */
+	mutex_lock(&boe->lock);
+	if (boe->on)
+		mipi_dsi_dcs_set_display_brightness_multi(&dsi_ctx, brightness);
+	mutex_unlock(&boe->lock);
 
 	return dsi_ctx.accum_err;
 }
 
-static int boe_bf060y8m_aj0_bl_get_brightness(struct backlight_device *bl)
-{
-	struct mipi_dsi_device *dsi = bl_get_data(bl);
-	u16 brightness;
-	int ret;
-
-	ret = mipi_dsi_dcs_get_display_brightness(dsi, &brightness);
-	if (ret < 0)
-		return ret;
-
-	return brightness & 0xff;
-}
-
+/*
+ * No .get_brightness: a DCS read needs a bus turnaround in the middle of the
+ * video stream, and brightness daemons poll actual_brightness. The panel
+ * never changes the level by itself, so the core's cached value is right.
+ */
 static const struct backlight_ops boe_bf060y8m_aj0_bl_ops = {
 	.update_status = boe_bf060y8m_aj0_bl_update_status,
-	.get_brightness = boe_bf060y8m_aj0_bl_get_brightness,
 };
 
 static struct backlight_device *
@@ -376,6 +389,10 @@ static int boe_bf060y8m_aj0_probe(struct mipi_dsi_device *dsi)
 	ret = drm_of_get_panel_orientation(dev->of_node, &boe->orientation);
 	if (ret)
 		return dev_err_probe(dev, ret, "Failed to get orientation\n");
+
+	ret = devm_mutex_init(dev, &boe->lock);
+	if (ret)
+		return ret;
 
 	boe->dsi = dsi;
 	mipi_dsi_set_drvdata(dsi, boe);
