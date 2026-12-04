@@ -743,11 +743,11 @@ static int wsa881x_put_pa_gain(struct snd_kcontrol *kc,
 			(struct soc_mixer_control *)kc->private_value;
 	int max = mc->max;
 	unsigned int mask = (1 << fls(max)) - 1;
-	int val, ret, min_gain, max_gain;
+	int val, ret, pm_ret, min_gain, max_gain;
 
-	ret = pm_runtime_resume_and_get(comp->dev);
-	if (ret < 0 && ret != -EACCES)
-		return ret;
+	pm_ret = pm_runtime_resume_and_get(comp->dev);
+	if (pm_ret < 0 && pm_ret != -EACCES)
+		return pm_ret;
 
 	max_gain = (max - ucontrol->value.integer.value[0]) & mask;
 	/*
@@ -775,7 +775,9 @@ static int wsa881x_put_pa_gain(struct snd_kcontrol *kc,
 		usleep_range(1000, 1010);
 	}
 
-	pm_runtime_put_autosuspend(comp->dev);
+	/* -EACCES (runtime PM off) already dropped the reference */
+	if (!pm_ret)
+		pm_runtime_put_autosuspend(comp->dev);
 
 	return 1;
 }
@@ -914,14 +916,24 @@ static int wsa881x_spkr_pa_event(struct snd_soc_dapm_widget *w,
 {
 	struct snd_soc_component *comp = snd_soc_dapm_to_component(w->dapm);
 	struct wsa881x_priv *wsa881x = snd_soc_component_get_drvdata(comp);
+	unsigned int gain;
 
 	switch (event) {
 	case SND_SOC_DAPM_PRE_PMU:
 		snd_soc_component_update_bits(comp, WSA881X_SPKR_OCP_CTL,
 					      WSA881X_SPKR_OCP_MASK,
 					      WSA881X_SPKR_OCP_EN);
+		/*
+		 * The sequence below writes a fixed 12 dB gain; keep the one
+		 * the "PA Volume" control set instead of overriding it on
+		 * every power up.
+		 */
+		gain = snd_soc_component_read(comp, WSA881X_SPKR_DRV_GAIN) &
+		       WSA881X_SPKR_PAG_GAIN_MASK;
 		regmap_multi_reg_write(wsa881x->regmap, wsa881x_pre_pmu_pa_2_0,
 				       ARRAY_SIZE(wsa881x_pre_pmu_pa_2_0));
+		snd_soc_component_update_bits(comp, WSA881X_SPKR_DRV_GAIN,
+					      WSA881X_SPKR_PAG_GAIN_MASK, gain);
 
 		snd_soc_component_update_bits(comp, WSA881X_SPKR_DRV_GAIN,
 					      WSA881X_PA_GAIN_SEL_MASK,
