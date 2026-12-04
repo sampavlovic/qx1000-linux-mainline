@@ -523,6 +523,14 @@ static void hci_ibs_wake_retrans_timeout(struct timer_list *t)
 		return;
 	}
 
+	/* Powered off or downloading the patch: the controller is not
+	 * listening for IBS, never inject a WAKE into that stream.
+	 */
+	if (test_bit(QCA_IBS_DISABLED, &qca->flags)) {
+		spin_unlock_irqrestore(&qca->hci_ibs_lock, flags);
+		return;
+	}
+
 	switch (qca->tx_ibs_state) {
 	case HCI_IBS_TX_WAKING:
 		/* No WAKE_ACK, retransmit WAKE */
@@ -2235,6 +2243,24 @@ static void qca_power_off(struct hci_uart *hu)
 	spin_lock_irqsave(&qca->hci_ibs_lock, flags);
 	set_bit(QCA_IBS_DISABLED, &qca->flags);
 	qca_flush(hu);
+	spin_unlock_irqrestore(&qca->hci_ibs_lock, flags);
+
+	/* The controller loses its IBS state when it powers off, so must we.
+	 * qca_hci_shutdown() sends the pre-shutdown command after stopping the
+	 * timers, which re-arms them (TX_WAKING: WAKE retransmit, TX_AWAKE:
+	 * idle timer). Left alone they fire into the next setup, and the host
+	 * starts the new firmware session in TX_AWAKE while the rebooted
+	 * controller assumes the host is asleep.
+	 */
+	cancel_work_sync(&qca->ws_awake_device);
+	cancel_work_sync(&qca->ws_awake_rx);
+	timer_delete_sync(&qca->wake_retrans_timer);
+	timer_delete_sync(&qca->tx_idle_timer);
+
+	spin_lock_irqsave(&qca->hci_ibs_lock, flags);
+	qca_flush(hu);
+	qca->tx_ibs_state = HCI_IBS_TX_ASLEEP;
+	qca->rx_ibs_state = HCI_IBS_RX_ASLEEP;
 	spin_unlock_irqrestore(&qca->hci_ibs_lock, flags);
 
 	/* Non-serdev device usually is powered by external power
