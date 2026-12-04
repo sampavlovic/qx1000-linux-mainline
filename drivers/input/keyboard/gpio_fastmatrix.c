@@ -76,7 +76,7 @@ static int deactivate_one_column(struct gpio_keyboard *gkb, int col)
 static int activate_all_cols(struct gpio_keyboard *gkb)
 {
 	unsigned long val = ULONG_MAX;
-	int ret, col;
+	int ret, col, err;
 
 	/*
 	 * Shortcut! If we don't have to set direction, we can use
@@ -89,13 +89,15 @@ static int activate_all_cols(struct gpio_keyboard *gkb)
 						      &val);
 	}
 
+	/* try every column even if one fails, and report the failure */
+	err = 0;
 	for (col = 0; col < gkb->col_gpios->ndescs; col++) {
 		ret = activate_one_column(gkb, col, false);
 		if (ret)
-			return ret;
+			err = ret;
 	}
 
-	return 0;
+	return err;
 }
 
 static int deactivate_all_cols(struct gpio_keyboard *gkb)
@@ -165,22 +167,25 @@ static void gpio_keyboard_scan(struct work_struct *work)
 
 	/* assert each column and read the row status out */
 	for (col = 0; col < gkb->col_gpios->ndescs; col++) {
-		activate_one_column(gkb, col, true);
-
-		ret = gpiod_get_array_value_cansleep(gkb->row_gpios->ndescs,
-						     gkb->row_gpios->desc,
-						     gkb->row_gpios->info,
-						     &row_values);
+		ret = activate_one_column(gkb, col, true);
+		if (!ret)
+			ret = gpiod_get_array_value_cansleep(gkb->row_gpios->ndescs,
+							     gkb->row_gpios->desc,
+							     gkb->row_gpios->info,
+							     &row_values);
+		if (ret)
+			goto retry;
 		new_state[col] = row_values;
 		keymask |= new_state[col];
 
-		if (deactivate_one_column(gkb, col)) {
-			activate_all_cols(gkb);
-			goto end;
-		}
+		ret = deactivate_one_column(gkb, col);
+		if (ret)
+			goto retry;
 	}
 
-	activate_all_cols(gkb);
+	ret = activate_all_cols(gkb);
+	if (ret)
+		goto retry;
 
 	for (col = 0; col < gkb->col_gpios->ndescs; col++) {
 		/* Debounce: report a change only once two consecutive scans agree */
@@ -214,6 +219,21 @@ static void gpio_keyboard_scan(struct work_struct *work)
 							       gkb->autorescan_ms));
 		return;
 	}
+	goto end;
+
+retry:
+	/*
+	 * A column or row access over I2C failed. Re-enabling the row
+	 * interrupts now would leave some columns floating, so only the keys
+	 * on the driven columns could ever wake us again: the keyboard went
+	 * dead after a while. Drive every column we can and scan again soon.
+	 */
+	dev_warn_ratelimited(&input_dev->dev, "scan of column %d failed: %d, retrying\n",
+			     col, ret);
+	activate_all_cols(gkb);
+	queue_delayed_work(system_highpri_wq, &gkb->work, msecs_to_jiffies(10));
+	return;
+
 end:
 	/* Enable IRQs again */
 	mutex_lock(&gkb->lock);
