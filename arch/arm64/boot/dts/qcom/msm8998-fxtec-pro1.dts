@@ -1920,3 +1920,9 @@
 &pcie_phy {
 	status = "disabled";
 };
+
+/* Venus video decoder/encoder (V4L2 M2M, /dev/video*) */
+&venus {
+	firmware-name = "qcom/msm8998/fxtec/venus.mbn";
+	status = "okay";
+};
