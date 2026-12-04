@@ -14,9 +14,21 @@ Every push to `main` builds the kernel and publishes a release with:
 
 ## What works
 
-Panel, GPU, touch, keyboard, buttons, vibration, LEDs, WiFi, USB (device mode, USB2 speed),
-DisplayPort over USB-C (one plug orientation), battery and charger, accelerometer, gyro,
-magnetometer, proximity and light, speakers (quiet), microphones (capture can go silent after the first recording each boot), CPU frequency scaling.
+Panel, GPU, touch, keyboard, buttons, vibration, LEDs, WiFi, Bluetooth (including LE mice and
+keyboards), USB at USB2 speed (device mode, and host mode through USB-C docks, also while
+DisplayPort is in use), DisplayPort over USB-C (one plug orientation), battery and charger,
+accelerometer, gyro, magnetometer, proximity and light, speakers, microphones, SD card,
+CPU frequency scaling.
+
+Not yet: audio over DisplayPort, the hardware video decoder, cameras, the headset jack and
+earpiece.
+
+## Known issues
+
+Chromium's GPU rasterization hangs the Adreno 540 (a Mesa bug), which also takes the compositor
+down. Add this line to `~/.config/chromium-flags.conf`:
+
+    --disable-gpu-rasterization
 
 ## Install
 
