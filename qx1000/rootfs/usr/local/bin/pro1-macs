@@ -23,7 +23,8 @@ for i in $(seq 60); do
 	case "$cfg" in
 	*"missing options:"*public-address*)
 		btmgmt --index 0 public-addr "04${mac#02}" > /dev/null 2>&1 || true ;;
-	*"Configuration options"*)
+	*"missing options:"*)
+		# non-interactive btmgmt never prints "Configuration options"
 		exit 0 ;;
 	esac
 	sleep 1
