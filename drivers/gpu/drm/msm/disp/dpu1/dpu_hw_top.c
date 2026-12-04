@@ -273,8 +273,8 @@ static void _setup_mdp_ops(struct dpu_hw_mdp_ops *ops,
 	if (mdss_rev->core_major_ver >= 5)
 		ops->dp_phy_intf_sel = dpu_hw_dp_phy_intf_sel;
 
-	if (mdss_rev->core_major_ver == 4 ||
-	    mdss_rev->core_major_ver == 5)
+	if (mdss_rev->core_major_ver >= 3 &&
+	    mdss_rev->core_major_ver <= 5)
 		ops->intf_audio_select = dpu_hw_intf_audio_select;
 }
 
