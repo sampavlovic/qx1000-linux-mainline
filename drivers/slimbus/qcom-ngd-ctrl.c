@@ -169,6 +169,9 @@ struct qcom_slim_ngd_ctrl {
 	void *notifier;
 	struct pdr_handle *pdr;
 	enum qcom_slim_ngd_state state;
+	int irq;
+	/* the NGD irq is masked while its clocks may be off */
+	bool irq_off;
 	/* set only while the SSR notifier tears the children down under tx_lock */
 	bool ssr_teardown;
 	dma_addr_t rx_phys_base;
@@ -761,6 +764,23 @@ static int qcom_slim_ngd_init_dma(struct qcom_slim_ngd_ctrl *ctrl)
 	return ret;
 }
 
+/*
+ * The NGD registers are only clocked while the ADSP keeps SLIMbus powered.
+ * pm_runtime_suspended() is still false while runtime suspend asks the ADSP
+ * to power the bus down, and a register read then is a synchronous external
+ * abort, so mask the line for as long as the bus may be unpowered.
+ */
+static void qcom_slim_ngd_irq(struct qcom_slim_ngd_ctrl *ctrl, bool on)
+{
+	if (ctrl->irq_off != on)
+		return;
+	ctrl->irq_off = !on;
+	if (on)
+		enable_irq(ctrl->irq);
+	else
+		disable_irq(ctrl->irq);
+}
+
 static irqreturn_t qcom_slim_ngd_interrupt(int irq, void *d)
 {
 	struct qcom_slim_ngd_ctrl *ctrl = d;
@@ -1174,6 +1194,7 @@ static int qcom_slim_ngd_disable_stream(struct slim_stream_runtime *rt)
 	txn.mc = SLIM_USR_MC_CHAN_CTRL;
 	txn.rl = txn.msg->num_bytes + 4;
 	ret = qcom_slim_ngd_xfer_msg_sync(ctrl, &txn);
+
 	if (ret) {
 		slim_free_txn_tid(ctrl, &txn);
 		/*
@@ -1257,17 +1278,25 @@ static int qcom_slim_ngd_get_laddr(struct slim_controller *ctrl,
 
 static int qcom_slim_ngd_exit_dma(struct qcom_slim_ngd_ctrl *ctrl)
 {
+	int size = QCOM_SLIM_NGD_DESC_NUM * SLIM_MSGQ_BUF_LEN;
+
+	/* init_dma allocates the queues again on every power up */
 	if (ctrl->dma_rx_channel) {
 		dmaengine_terminate_sync(ctrl->dma_rx_channel);
 		dma_release_channel(ctrl->dma_rx_channel);
+		dma_free_coherent(ctrl->dev, size, ctrl->rx_base,
+				  ctrl->rx_phys_base);
 	}
 
 	if (ctrl->dma_tx_channel) {
 		dmaengine_terminate_sync(ctrl->dma_tx_channel);
 		dma_release_channel(ctrl->dma_tx_channel);
+		dma_free_coherent(ctrl->dev, size + SLIM_MSGQ_BUF_LEN,
+				  ctrl->tx_base, ctrl->tx_phys_base);
 	}
 
 	ctrl->dma_tx_channel = ctrl->dma_rx_channel = NULL;
+	ctrl->rx_base = ctrl->tx_base = NULL;
 
 	return 0;
 }
@@ -1314,6 +1343,7 @@ static int qcom_slim_ngd_power_up(struct qcom_slim_ngd_ctrl *ctrl)
 			return ret;
 		}
 	}
+	qcom_slim_ngd_irq(ctrl, true);
 
 	ctrl->ver = readl_relaxed(ctrl->base);
 	/* Version info in 16 MSbits */
@@ -1624,6 +1654,7 @@ static int qcom_slim_ngd_ssr_pdr_notify(struct qcom_slim_ngd_ctrl *ctrl,
 			 * teardown; see the comment there.
 			 */
 			ctrl->ssr_teardown = true;
+			qcom_slim_ngd_irq(ctrl, false);
 			qcom_slim_ngd_down(ctrl);
 			qcom_slim_ngd_exit_dma(ctrl);
 			ctrl->ssr_teardown = false;
@@ -1761,6 +1792,8 @@ static int qcom_slim_ngd_ctrl_probe(struct platform_device *pdev)
 	if (irq < 0)
 		return irq;
 
+	ctrl->irq = irq;
+	ctrl->irq_off = true;
 	ret = devm_request_irq(dev, irq, qcom_slim_ngd_interrupt,
 			       IRQF_TRIGGER_HIGH | IRQF_NO_AUTOEN,
 			       "slim-ngd", ctrl);
@@ -1818,7 +1851,7 @@ static int qcom_slim_ngd_ctrl_probe(struct platform_device *pdev)
 		goto err_unregister_ngd;
 	}
 
-	enable_irq(irq);
+	qcom_slim_ngd_irq(ctrl, true);
 
 	/*
 	 * The SSR notifier does not replay a DSP that booted before it was
@@ -1882,6 +1915,7 @@ static int __maybe_unused qcom_slim_ngd_runtime_suspend(struct device *dev)
 	struct qcom_slim_ngd_ctrl *ctrl = dev_get_drvdata(dev);
 	int ret = 0;
 
+	qcom_slim_ngd_irq(ctrl, false);
 	qcom_slim_ngd_exit_dma(ctrl);
 	if (!ctrl->qmi.handle)
 		return 0;
@@ -1889,9 +1923,17 @@ static int __maybe_unused qcom_slim_ngd_runtime_suspend(struct device *dev)
 	ret = qcom_slim_qmi_power_request(ctrl, false);
 	if (ret && ret != -EBUSY)
 		dev_info(ctrl->dev, "slim resource not idle:%d\n", ret);
-	if (!ret || ret == -ETIMEDOUT)
+	/*
+	 * A timed out request may still have powered the bus down: treat it as
+	 * suspended so the next use powers it up again, rather than returning
+	 * an error that latches runtime PM off for good.
+	 */
+	if (!ret || ret == -ETIMEDOUT) {
 		ctrl->state = QCOM_SLIM_NGD_CTRL_ASLEEP;
+		return 0;
+	}
 
+	qcom_slim_ngd_irq(ctrl, true);
 	return ret;
 }
 
