@@ -1908,3 +1908,15 @@
 		};
 	};
 };
+
+/*
+ * Nothing is wired to the PCIe root port, yet an enabled port keeps its power
+ * domain, clocks and an XO vote on.
+ */
+&pcie0 {
+	status = "disabled";
+};
+
+&pcie_phy {
+	status = "disabled";
+};
