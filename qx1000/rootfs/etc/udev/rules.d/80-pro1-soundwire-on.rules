@@ -1,0 +1,5 @@
+# pro1: the WCD9340 SoundWire link does not come back reliably after a runtime
+# suspend (link failed to connect, WSA881x amps stay UNATTACHED), so keep the
+# controller and the speaker amps powered. WirePlumber keeps the PCMs open anyway.
+SUBSYSTEM=="platform", KERNEL=="wcd934x-soundwire*", ATTR{power/control}="on"
+SUBSYSTEM=="soundwire", ATTR{power/control}="on"
