@@ -1732,8 +1732,19 @@
 	qcom,tcsr-reg = <&tcsr_regs_2 0xb244 0xb248>;
 };
 
+/*
+ * USB2 only: DisplayPort takes the QMP PHY and stops its PIPE clock, and a
+ * dwc3 with a live SuperSpeed port hangs the whole xHC ~10 s later, taking
+ * the dock's USB2 devices with it.
+ */
+&usb3 {
+	qcom,select-utmi-as-pipe-clk;
+};
+
 &usb3_dwc3 {
-	phys = <&qusb2phy>, <&usb3phy QMP_USB43DP_USB3_PHY>;
+	phys = <&qusb2phy>;
+	phy-names = "usb2-phy";
+	maximum-speed = "high-speed";
 };
 
 /* MMCC's "dplink"/"dpvco" inputs, <0> in msm8998.dtsi */
