@@ -103,6 +103,7 @@ struct venus_resources {
 	u32 cp_size;
 	u32 cp_nonpixel_start;
 	u32 cp_nonpixel_size;
+	bool no_fw_power_control;
 	const char *fwname;
 	const char *enc_nodename;
 	const char *dec_nodename;

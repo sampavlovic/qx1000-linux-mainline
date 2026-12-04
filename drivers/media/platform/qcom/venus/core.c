@@ -812,6 +812,12 @@ static const struct venus_resources msm8998_res = {
 	.cp_size = 0x70800000,
 	.cp_nonpixel_start = 0x1000000,
 	.cp_nonpixel_size = 0x24800000,
+	/*
+	 * The subcore GDSCs are under software control here, so the firmware
+	 * must not power collapse the cores itself: with power control on it
+	 * stalls on the first frame (downstream fw_low_power_mode=0).
+	 */
+	.no_fw_power_control = true,
 	.dma_mask = 0xddc00000 - 1,
 	.fwname = "qcom/venus-4.4/venus.mbn",
 };
