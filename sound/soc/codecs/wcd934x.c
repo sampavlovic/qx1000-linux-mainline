@@ -45,9 +45,16 @@
 #define SLAVE_PORT_WATER_MARK_SHIFT	1
 #define SLAVE_PORT_ENABLE		1
 #define SLAVE_PORT_DISABLE		0
-/* 12 bytes, as the vendor wcd9xxx-slimslave.h WATER_MARK_VAL */
+/* 12 bytes for playback, as the vendor wcd9xxx-slimslave.h WATER_MARK_VAL */
 #define WCD934X_SLIM_WATER_MARK_VAL \
 	((SLAVE_PORT_WATER_MARK_12BYTES << SLAVE_PORT_WATER_MARK_SHIFT) | \
+	 (SLAVE_PORT_ENABLE))
+/*
+ * 6 bytes for capture: with 12 the TX ports latched on only 2 of 6 captures
+ * and a reopened capture read zeros; with 6 on all of them.
+ */
+#define WCD934X_SLIM_TX_WATER_MARK_VAL \
+	((SLAVE_PORT_WATER_MARK_6BYTES << SLAVE_PORT_WATER_MARK_SHIFT) | \
 	 (SLAVE_PORT_ENABLE))
 
 #define WCD934X_SLIM_NUM_PORT_REG	3
@@ -1768,12 +1775,27 @@ static int wcd934x_slim_port_cfg(struct wcd934x_codec *wcd,
 
 		ret = regmap_write(wcd->if_regmap,
 				   WCD934X_SLIM_PGD_TX_PORT_CFG(ch->port),
-				   WCD934X_SLIM_WATER_MARK_VAL);
+				   WCD934X_SLIM_TX_WATER_MARK_VAL);
 		if (ret < 0)
 			return ret;
 	}
 
 	return 0;
+}
+
+/* Close the slave ports again so the next start opens a fresh FIFO */
+static void wcd934x_slim_port_close(struct wcd934x_codec *wcd,
+				    struct wcd_slim_codec_dai_data *dai_data,
+				    int direction)
+{
+	struct wcd934x_slim_ch *ch;
+
+	list_for_each_entry(ch, &dai_data->slim_ch_list, list)
+		regmap_write(wcd->if_regmap,
+			     direction == SNDRV_PCM_STREAM_PLAYBACK ?
+			     WCD934X_SLIM_PGD_RX_PORT_CFG(ch->port) :
+			     WCD934X_SLIM_PGD_TX_PORT_CFG(ch->port),
+			     SLAVE_PORT_DISABLE);
 }
 
 static int wcd934x_slim_set_hw_params(struct wcd934x_codec *wcd,
@@ -1783,7 +1805,16 @@ static int wcd934x_slim_set_hw_params(struct wcd934x_codec *wcd,
 	struct list_head *slim_ch_list = &dai_data->slim_ch_list;
 	struct slim_stream_config *cfg = &dai_data->sconfig;
 	struct wcd934x_slim_ch *ch;
+	struct slim_stream_runtime *rt;
 	int i;
+
+	/* hw_params can run again without hw_free in between */
+	kfree(cfg->chs);
+	cfg->chs = NULL;
+	if (dai_data->sruntime) {
+		slim_stream_free(dai_data->sruntime);
+		dai_data->sruntime = NULL;
+	}
 
 	cfg->ch_count = 0;
 	cfg->direction = direction;
@@ -1802,7 +1833,13 @@ static int wcd934x_slim_set_hw_params(struct wcd934x_codec *wcd,
 	list_for_each_entry(ch, slim_ch_list, list)
 		cfg->chs[i++] = ch->ch_num;
 
-	dai_data->sruntime = slim_stream_allocate(wcd->sdev, "WCD934x-SLIM");
+	rt = slim_stream_allocate(wcd->sdev, "WCD934x-SLIM");
+	if (IS_ERR(rt)) {
+		kfree(cfg->chs);
+		cfg->chs = NULL;
+		return PTR_ERR(rt);
+	}
+	dai_data->sruntime = rt;
 
 	return 0;
 }
@@ -1903,6 +1940,11 @@ static int wcd934x_hw_free(struct snd_pcm_substream *substream,
 	dai_data = &wcd->dai[dai->id];
 
 	kfree(dai_data->sconfig.chs);
+	dai_data->sconfig.chs = NULL;
+	if (dai_data->sruntime) {
+		slim_stream_free(dai_data->sruntime);
+		dai_data->sruntime = NULL;
+	}
 
 	return 0;
 }
@@ -1934,6 +1976,7 @@ static int wcd934x_trigger(struct snd_pcm_substream *substream, int cmd,
 		if (ret) {
 			dev_err(wcd->dev, "Error preparing SLIM stream: %d\n",
 				ret);
+			wcd934x_slim_port_close(wcd, dai_data, cfg->direction);
 			return ret;
 		}
 
@@ -1942,6 +1985,7 @@ static int wcd934x_trigger(struct snd_pcm_substream *substream, int cmd,
 			dev_err(wcd->dev, "Error enabling SLIM stream: %d\n",
 				ret);
 			slim_stream_unprepare(dai_data->sruntime);
+			wcd934x_slim_port_close(wcd, dai_data, cfg->direction);
 			return ret;
 		}
 		break;
@@ -1950,6 +1994,8 @@ static int wcd934x_trigger(struct snd_pcm_substream *substream, int cmd,
 	case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
 		slim_stream_disable(dai_data->sruntime);
 		slim_stream_unprepare(dai_data->sruntime);
+		wcd934x_slim_port_close(wcd, dai_data,
+					dai_data->sconfig.direction);
 		break;
 	default:
 		break;
@@ -3183,7 +3229,10 @@ static int wcd934x_comp_probe(struct snd_soc_component *component)
 static void wcd934x_comp_remove(struct snd_soc_component *comp)
 {
 	struct wcd934x_codec *wcd = dev_get_drvdata(comp->dev);
+	int i;
 
+	for (i = 0; i < WCD934X_NUM_DECIMATORS; i++)
+		cancel_delayed_work_sync(&wcd->tx_mute_dwork[i].dwork);
 	wcd934x_mbhc_deinit(comp);
 	wcd_clsh_ctrl_free(wcd->clsh_ctrl);
 }
